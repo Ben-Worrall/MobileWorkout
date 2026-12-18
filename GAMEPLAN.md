@@ -3,7 +3,7 @@
 READ THIS FIRST when resuming. Update the checkboxes and "RESUME HERE" as you go. Never put secrets in this file
 (tokens/keys are in the Claude memory file `project_supabase.md`; GitHub PAT: use `git credential fill` or ask the user).
 
-## v1.4.0 (2026-12-18) - search, recents, on-time rest alerts, profile pictures, Sunday weigh-in
+## v1.4.0 (2026-12-18, PUBLISHED as GitHub release v1.4.0) - search, recents, on-time rest alerts, profile pictures, Sunday weigh-in
 User request: (1) exercise search must ignore case and match part of a name ("bicep" -> bicep curls); (2) tapping search
 shows the 20 most recently picked exercises, newest first; (3) rest-over notification arrives late -> fix; (4) profile
 pictures, cropped to a square/circle (never squashed); (5) weekly body weight: every Sunday, prompt on every app open
