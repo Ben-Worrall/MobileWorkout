@@ -2,7 +2,7 @@
   "expo": {
     "name": "Gym Note",
     "slug": "mobileworkout",
-    "version": "1.3.1",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "mobileworkout",
@@ -25,7 +25,7 @@
         "SCHEDULE_EXACT_ALARM",
         "VIBRATE"
       ],
-      "versionCode": 14
+      "versionCode": 15
     },
     "plugins": [
       "expo-router",
@@ -37,6 +37,13 @@
         {
           "icon": "./assets/notification-icon.png",
           "color": "#4d9fff"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a profile picture.",
+          "cameraPermission": "Take a profile picture."
         }
       ]
     ],

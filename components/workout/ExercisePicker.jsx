@@ -1,26 +1,43 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Modal, View, Text, TextInput, TouchableOpacity, ScrollView, FlatList, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, radius, font, muscleColor } from '../../constants/theme';
 import { MUSCLES } from '../../constants/exercises';
+import { searchExercises } from '../../utils/search';
+import { getRecentExercises, recordRecentExercise } from '../../utils/database';
 
 const FILTERS = ['All', ...MUSCLES];
 
 export default function ExercisePicker({ visible, exercises, addedIds, onPick, onClose, onCreate }) {
   const [search, setSearch] = useState('');
   const [muscle, setMuscle] = useState('All');
+  const [focused, setFocused] = useState(false);
+  const [recentIds, setRecentIds] = useState([]);
+  const inputRef = useRef(null);
 
   useEffect(() => {
-    if (visible) { setSearch(''); setMuscle('All'); }
+    if (!visible) return;
+    setSearch(''); setMuscle('All'); setFocused(false);
+    getRecentExercises(20).then(r => setRecentIds(r.map(x => x.id))).catch(() => setRecentIds([]));
   }, [visible]);
 
   const list = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return exercises.filter(e =>
-      (muscle === 'All' || e.muscle === muscle) &&
-      (!q || e.name.toLowerCase().includes(q) || (e.equipment || '').toLowerCase().includes(q))
-    );
+    const byMuscle = muscle === 'All' ? exercises : exercises.filter(e => e.muscle === muscle);
+    return searchExercises(byMuscle, search);
   }, [exercises, search, muscle]);
+
+  // Tapping the search box with nothing typed shows the 20 most recently picked exercises, newest first.
+  const recent = useMemo(() => {
+    const byId = new Map(exercises.map(e => [e.id, e]));
+    return recentIds.map(id => byId.get(id)).filter(Boolean);
+  }, [exercises, recentIds]);
+  const showRecent = focused && !search.trim() && recent.length > 0;
+
+  function pick(item) {
+    recordRecentExercise(item.id).catch(() => {});
+    setRecentIds(ids => [item.id, ...ids.filter(x => x !== item.id)].slice(0, 20));
+    onPick(item);
+  }
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -41,9 +58,28 @@ export default function ExercisePicker({ visible, exercises, addedIds, onPick, o
               placeholderTextColor={colors.textMuted}
               value={search}
               onChangeText={setSearch}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              ref={inputRef}
             />
+            {search ? (
+              <TouchableOpacity onPress={() => setSearch('')} hitSlop={8}>
+                <Ionicons name="close-circle" size={16} color={colors.textMuted} />
+              </TouchableOpacity>
+            ) : null}
           </View>
 
+          {showRecent ? (
+            <View style={s.recentHead}>
+              <Text style={s.recentTitle}>RECENTLY USED</Text>
+              <TouchableOpacity onPress={() => { setFocused(false); inputRef.current && inputRef.current.blur(); }} hitSlop={8}>
+                <Text style={s.recentAll}>Show all</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -60,18 +96,19 @@ export default function ExercisePicker({ visible, exercises, addedIds, onPick, o
               </TouchableOpacity>
             ))}
           </ScrollView>
+          )}
 
           <FlatList
-            data={list}
+            data={showRecent ? recent : list}
             keyExtractor={i => i.id}
             keyboardShouldPersistTaps="handled"
             style={{ flex: 1 }}
-            ListEmptyComponent={<Text style={s.empty}>No exercises match</Text>}
+            ListEmptyComponent={<Text style={s.empty}>{search.trim() ? `No exercises match "${search.trim()}"` : 'No exercises'}</Text>}
             renderItem={({ item }) => {
               const mc = muscleColor(item.muscle);
               const added = addedIds.has(item.id);
               return (
-                <TouchableOpacity style={[s.item, added && { opacity: 0.45 }]} onPress={() => onPick(item)} disabled={added}>
+                <TouchableOpacity style={[s.item, added && { opacity: 0.45 }]} onPress={() => pick(item)} disabled={added}>
                   <View style={[s.dot, { backgroundColor: mc }]} />
                   <View style={{ flex: 1 }}>
                     <Text style={s.itemName}>{item.name}</Text>
@@ -113,6 +150,9 @@ const s = StyleSheet.create({
   itemName: { fontSize: font.base, fontWeight: '600', color: colors.text },
   itemMeta: { fontSize: font.sm, color: colors.textMuted, marginTop: 2 },
   added: { fontSize: font.xs, color: colors.textMuted, fontStyle: 'italic' },
+  recentHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: spacing.sm + 2 },
+  recentTitle: { fontSize: font.xs, fontWeight: '700', color: colors.textDim, letterSpacing: 0.8 },
+  recentAll: { fontSize: font.sm, fontWeight: '700', color: colors.accent },
   empty: { textAlign: 'center', color: colors.textMuted, paddingVertical: spacing.xl },
   create: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingTop: spacing.md },
   createText: { color: colors.accent, fontWeight: '600', fontSize: font.base },

@@ -8,6 +8,7 @@ import { BUILTIN_EXERCISES } from '../constants/exercises';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { UnitProvider } from '../context/UnitContext';
 import { syncIfDirty } from '../utils/sync';
+import { WeighInWatcher } from '../components/WeighIn';
 
 function AuthGate() {
   const { user, guest, ready } = useAuth();
@@ -78,6 +79,7 @@ export default function RootLayout() {
       </Stack>
       <AuthGate />
       <SyncWatcher />
+      <WeighInWatcher />
     </UnitProvider>
     </AuthProvider>
   );

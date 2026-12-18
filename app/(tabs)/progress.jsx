@@ -9,6 +9,7 @@ import {
 } from '../../utils/database';
 import OverviewChart from '../../components/OverviewChart';
 import { useUnit } from '../../context/UnitContext';
+import { BodyWeightCard } from '../../components/WeighIn';
 
 
 const PERIODS = [
@@ -290,6 +291,8 @@ export default function ProgressScreen() {
 
           </>
         )}
+
+        <BodyWeightCard />
 
         {/* Personal Records */}
         {prs.length > 0 && (

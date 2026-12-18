@@ -123,6 +123,13 @@ async function initSchema(db) {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS body_weights (
+      id TEXT PRIMARY KEY,
+      date TEXT NOT NULL,
+      weight REAL NOT NULL,
+      created_at INTEGER DEFAULT (strftime('%s','now') * 1000)
+    );
+
     CREATE TABLE IF NOT EXISTS sync_tombstones (
       tbl TEXT NOT NULL,
       id TEXT NOT NULL,
@@ -316,12 +323,12 @@ export async function getTombstones() {
 export async function clearLocalUserData() {
   const db = await getDb();
   await db.withTransactionAsync(async () => {
-    for (const t of ['logged_sets', 'workout_sessions', 'scheduled_workouts', 'template_exercises', 'workout_templates']) {
+    for (const t of ['logged_sets', 'workout_sessions', 'scheduled_workouts', 'template_exercises', 'workout_templates', 'body_weights']) {
       await db.runAsync(`DELETE FROM ${t}`);
     }
     await db.runAsync('DELETE FROM exercises WHERE is_custom = 1');
     await db.runAsync('DELETE FROM sync_tombstones');
-    await db.runAsync("DELETE FROM user_settings WHERE key IN ('active_workout', 'sync_dirty')");
+    await db.runAsync("DELETE FROM user_settings WHERE key IN ('active_workout', 'sync_dirty', 'recent_exercises', 'my_avatar_url')");
   });
 }
 
@@ -652,4 +659,84 @@ export async function getExercise(id) {
 
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+// ── Recently picked exercises (newest first) ──────────────────────
+
+const RECENT_LIMIT = 20;
+
+export async function recordRecentExercise(exerciseId) {
+  if (!exerciseId) return;
+  let ids = [];
+  try { ids = JSON.parse(await getSetting('recent_exercises', '[]')) || []; } catch {}
+  ids = [exerciseId, ...ids.filter(x => x !== exerciseId)].slice(0, RECENT_LIMIT);
+  await setSetting('recent_exercises', JSON.stringify(ids));
+}
+
+// The exercises picked most recently, newest first. Topped up from workout history (e.g. after a fresh install).
+export async function getRecentExercises(limit = RECENT_LIMIT) {
+  const db = await getDb();
+  let ids = [];
+  try { ids = JSON.parse(await getSetting('recent_exercises', '[]')) || []; } catch {}
+  if (ids.length < limit) {
+    const hist = await db.getAllAsync(
+      'SELECT exercise_id FROM logged_sets GROUP BY exercise_id ORDER BY MAX(created_at) DESC LIMIT ?', [limit]
+    );
+    for (const h of hist) if (!ids.includes(h.exercise_id)) ids.push(h.exercise_id);
+  }
+  ids = ids.slice(0, limit);
+  if (!ids.length) return [];
+  const rows = await db.getAllAsync(`SELECT * FROM exercises WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+  const byId = new Map(rows.map(r => [r.id, r]));
+  return ids.map(id => byId.get(id)).filter(Boolean);
+}
+
+// ── Body weight (stored in kg, one entry per local date) ──────────
+
+export function localDateStr(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// The Sunday that starts the current weigh-in week (today if today is Sunday), as YYYY-MM-DD.
+export function weighInWeekStart(now = new Date()) {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  d.setDate(d.getDate() - d.getDay());
+  return localDateStr(d);
+}
+
+// 9:00 on the next weigh-in Sunday that still needs a reminder (timestamp), given whether this week is done.
+export function nextWeighInReminder(doneThisWeek, now = new Date()) {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 0, 0, 0);
+  d.setDate(d.getDate() - d.getDay()); // this week's Sunday 9:00
+  if (doneThisWeek || d.getTime() <= now.getTime()) d.setDate(d.getDate() + 7);
+  return d.getTime();
+}
+
+export async function logBodyWeight(weightKg, date = localDateStr()) {
+  const db = await getDb();
+  const row = { id: `bw-${date}`, date, weight: Math.round(weightKg * 100) / 100, created_at: Date.now() };
+  await db.runAsync(
+    'INSERT INTO body_weights (id, date, weight, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET weight = excluded.weight, created_at = excluded.created_at',
+    [row.id, row.date, row.weight, row.created_at]
+  );
+  syncRecord('body_weights', row);
+  return row;
+}
+
+export async function deleteBodyWeight(id) {
+  const db = await getDb();
+  await db.runAsync('DELETE FROM body_weights WHERE id = ?', [id]);
+  syncDelete('body_weights', id);
+}
+
+export async function getBodyWeights(limit = 104) {
+  const db = await getDb();
+  return db.getAllAsync('SELECT * FROM body_weights ORDER BY date DESC LIMIT ?', [limit]);
+}
+
+// True when this week's weigh-in (on or after the most recent Sunday) is still missing.
+export async function weighInDue(now = new Date()) {
+  const db = await getDb();
+  const row = await db.getFirstAsync('SELECT 1 AS ok FROM body_weights WHERE date >= ? LIMIT 1', [weighInWeekStart(now)]);
+  return !row;
 }

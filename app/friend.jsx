@@ -7,6 +7,7 @@ import { colors, spacing, radius, font } from '../constants/theme';
 import { useUnit } from '../context/UnitContext';
 import { getFriendOverview, getFriendMuscleWeeks } from '../utils/social';
 import OverviewChart from '../components/OverviewChart';
+import Avatar from '../components/Avatar';
 
 const METRICS = [['volume', 'Volume'], ['sets', 'Sets'], ['hard', 'Hard']];
 
@@ -16,7 +17,7 @@ function daysAgo(ts) {
 }
 
 export default function FriendScreen() {
-  const { id, username } = useLocalSearchParams();
+  const { id, username, avatar } = useLocalSearchParams();
   const { fmtW, fmtVol } = useUnit();
   const [state, setState] = useState({ loading: true });
   const [metric, setMetric] = useState('volume');
@@ -39,7 +40,10 @@ export default function FriendScreen() {
     <SafeAreaView style={s.safe}>
       <View style={s.header}>
         <TouchableOpacity onPress={() => router.back()} style={s.back}><Ionicons name="arrow-back" size={22} color={colors.textDim} /></TouchableOpacity>
-        <Text style={s.title}>@{username}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+          <Avatar url={(overview && overview.avatar_url) || avatar || null} name={username} size={30} />
+          <Text style={s.title}>@{username}</Text>
+        </View>
         <View style={{ width: 40 }} />
       </View>
 

@@ -4,7 +4,8 @@ import { useFocusEffect, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radius, font, muscleColor } from '../../constants/theme';
-import { getSessions, getVolumeByMuscle, getScheduledWorkouts } from '../../utils/database';
+import { getSessions, getVolumeByMuscle, getScheduledWorkouts, getSetting } from '../../utils/database';
+import Avatar from '../../components/Avatar';
 import { getSuggestions } from '../../utils/suggestions';
 import { loadActiveWorkout, startOrResumeWorkout } from '../../utils/activeWorkout';
 import { useUnit } from '../../context/UnitContext';
@@ -49,6 +50,7 @@ export default function HomeScreen() {
   const [suggestions, setSuggestions] = useState([]);
   const [todayScheduled, setTodayScheduled] = useState(null);
   const [activeWorkout, setActiveWorkout] = useState(null);
+  const [myAvatar, setMyAvatar] = useState('');
   const { fmtVol } = useUnit();
 
   useFocusEffect(
@@ -71,6 +73,7 @@ export default function HomeScreen() {
     setSuggestions(sugg.slice(0, 2));
     setTodayScheduled(sched[0] || null);
     setActiveWorkout(await loadActiveWorkout());
+    setMyAvatar(await getSetting('my_avatar_url', ''));
   }
 
   const streak = calcStreak(sessions);
@@ -163,10 +166,10 @@ export default function HomeScreen() {
 
         {/* Friends */}
         <TouchableOpacity style={s.friendsCard} onPress={() => router.push('/friends')}>
-          <View style={s.friendsIcon}><Ionicons name="people" size={18} color={colors.accent} /></View>
+          {myAvatar ? <Avatar url={myAvatar} size={36} /> : <View style={s.friendsIcon}><Ionicons name="people" size={18} color={colors.accent} /></View>}
           <View style={{ flex: 1 }}>
-            <Text style={s.friendsTitle}>Friends</Text>
-            <Text style={s.friendsSub}>Add friends and compare progress</Text>
+            <Text style={s.friendsTitle}>Profile & friends</Text>
+            <Text style={s.friendsSub}>Profile picture, friends and shared progress</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
         </TouchableOpacity>

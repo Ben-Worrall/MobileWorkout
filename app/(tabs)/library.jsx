@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useRef } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet,
   TextInput, Alert, FlatList,
@@ -9,8 +9,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radius, font, muscleColor } from '../../constants/theme';
 import {
   getAllExercises, deleteCustomExercise,
-  getTemplates, deleteTemplate,
+  getTemplates, deleteTemplate, getRecentExercises, recordRecentExercise,
 } from '../../utils/database';
+import { searchExercises } from '../../utils/search';
 import { MUSCLES } from '../../constants/exercises';
 import ExerciseForm from '../../components/ExerciseForm';
 import { startOrResumeWorkout } from '../../utils/activeWorkout';
@@ -96,6 +97,9 @@ export default function LibraryScreen() {
   const [muscleFilter, setMuscleFilter] = useState('All');
   const [formOpen, setFormOpen] = useState(false);
   const [editingEx, setEditingEx] = useState(null);
+  const [focused, setFocused] = useState(false);
+  const [recentIds, setRecentIds] = useState([]);
+  const searchRef = useRef(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -107,17 +111,27 @@ export default function LibraryScreen() {
     const [exs, tmpls] = await Promise.all([getAllExercises(), getTemplates()]);
     setExercises(exs);
     setTemplates(tmpls);
+    getRecentExercises(20).then(r => setRecentIds(r.map(x => x.id))).catch(() => {});
   }
 
   const filteredExercises = useMemo(() => {
     let list = exercises;
     if (muscleFilter !== 'All') list = list.filter(e => e.muscle === muscleFilter);
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      list = list.filter(e => e.name.toLowerCase().includes(q) || e.muscle.toLowerCase().includes(q));
-    }
-    return list;
+    return searchExercises(list, search);
   }, [exercises, muscleFilter, search]);
+
+  // Tapping the search box with nothing typed shows the 20 most recently used exercises, newest first.
+  const recent = useMemo(() => {
+    const byId = new Map(exercises.map(e => [e.id, e]));
+    return recentIds.map(id => byId.get(id)).filter(Boolean);
+  }, [exercises, recentIds]);
+  const showRecent = focused && !search.trim() && recent.length > 0;
+
+  function openExercise(ex) {
+    recordRecentExercise(ex.id).catch(() => {});
+    setRecentIds(ids => [ex.id, ...ids.filter(x => x !== ex.id)].slice(0, 20));
+    router.push({ pathname: '/exercise-detail', params: { exerciseId: ex.id, name: ex.name, muscle: ex.muscle } });
+  }
 
   function openNewExercise() { setEditingEx(null); setFormOpen(true); }
   function openEditExercise(ex) { setEditingEx(ex); setFormOpen(true); }
@@ -159,6 +173,12 @@ export default function LibraryScreen() {
                 placeholderTextColor={colors.textMuted}
                 value={search}
                 onChangeText={setSearch}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                autoCorrect={false}
+                autoCapitalize="none"
+                returnKeyType="search"
+                ref={searchRef}
               />
               {search ? (
                 <TouchableOpacity onPress={() => setSearch('')}>
@@ -171,7 +191,15 @@ export default function LibraryScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Muscle filter chips */}
+          {/* Muscle filter chips (or the recent list header while the search box is tapped) */}
+          {showRecent ? (
+            <View style={s.recentHead}>
+              <Text style={s.recentTitle}>RECENTLY USED</Text>
+              <TouchableOpacity onPress={() => searchRef.current && searchRef.current.blur()} hitSlop={8}>
+                <Text style={s.recentAll}>Show all</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipScroll} contentContainerStyle={s.chipContent}>
             {MUSCLE_FILTERS.map(m => (
               <TouchableOpacity
@@ -183,20 +211,22 @@ export default function LibraryScreen() {
               </TouchableOpacity>
             ))}
           </ScrollView>
+          )}
 
           <FlatList
-            data={filteredExercises}
+            data={showRecent ? recent : filteredExercises}
+            keyboardShouldPersistTaps="handled"
             keyExtractor={i => i.id}
             renderItem={({ item }) => (
               <ExerciseCard
                 ex={item}
-                onPress={ex => router.push({ pathname: '/exercise-detail', params: { exerciseId: ex.id, name: ex.name, muscle: ex.muscle } })}
+                onPress={openExercise}
                 onDelete={handleDeleteExercise}
                 onEdit={openEditExercise}
               />
             )}
             contentContainerStyle={s.listContent}
-            ListEmptyComponent={<Text style={s.empty}>No exercises found</Text>}
+            ListEmptyComponent={<Text style={s.empty}>{search.trim() ? `No exercises match "${search.trim()}"` : 'No exercises found'}</Text>}
           />
         </>
       ) : (
@@ -243,6 +273,9 @@ const s = StyleSheet.create({
   tabBtnActive: { borderBottomWidth: 2, borderBottomColor: colors.accent },
   tabText: { fontSize: font.base, fontWeight: '600', color: colors.textMuted },
   tabTextActive: { color: colors.accent },
+  recentHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 },
+  recentTitle: { fontSize: font.xs, fontWeight: '700', color: colors.textDim, letterSpacing: 0.8 },
+  recentAll: { fontSize: font.sm, fontWeight: '700', color: colors.accent },
   searchRow: { flexDirection: 'row', gap: spacing.sm, padding: spacing.md, paddingBottom: 0 },
   searchBox: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.bg2, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.md, height: 40 },
   searchInput: { flex: 1, color: colors.text, fontSize: font.base },

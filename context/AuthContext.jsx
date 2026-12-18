@@ -52,6 +52,7 @@ export function AuthProvider({ children }) {
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
     await setSetting('guest_mode', '0');
+    await setSetting('my_avatar_url', '');
     setGuest(false);
   }
 

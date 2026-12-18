@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Linking, Modal } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Linking, Modal, AppState } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { useUnit } from '../context/UnitContext';
 import { syncAfterLogin, uploadLocalData } from '../utils/sync';
 import { getSetting, setSetting } from '../utils/database';
+import { batteryOptimisationStatus, requestBatteryExemption } from '../utils/notifications';
 
 const GITHUB_RELEASES_API = 'https://api.github.com/repos/Ben-Worrall/MobileWorkout/releases/latest';
 const WEBSITE_URL = 'https://ben-worrall.github.io/MobileWorkout/';
@@ -58,6 +59,12 @@ export default function Settings() {
   const [upToDate, setUpToDate] = useState(false);
   const [restDuration, setRestDuration] = useState(90);
   const [showRestPicker, setShowRestPicker] = useState(false);
+
+  const [battery, setBattery] = useState(batteryOptimisationStatus());
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', st => { if (st === 'active') setBattery(batteryOptimisationStatus()); });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     getSetting('rest_duration', '90').then(v => setRestDuration(parseInt(v) || 90));
@@ -174,6 +181,19 @@ export default function Settings() {
             iconColor={colors.accent}
             onPress={() => setShowRestPicker(true)}
           />
+          {battery.supported ? (
+            <SettingsRow
+              icon={battery.exempt ? 'notifications' : 'battery-half-outline'}
+              label="On-time rest alerts"
+              value={battery.exempt ? 'On' : 'Tap to fix'}
+              iconColor={battery.exempt ? colors.success : colors.warning}
+              onPress={battery.exempt ? undefined : () => Alert.alert(
+                'Make rest alerts reliable',
+                'Some phones put apps to sleep to save battery, which can delay the rest-over alert. Allow Gym Note to run in the background so the alert always arrives on time.',
+                [{ text: 'Not now', style: 'cancel' }, { text: 'Allow', onPress: requestBatteryExemption }],
+              )}
+            />
+          ) : null}
         </View>
 
         {/* APP */}

@@ -7,8 +7,11 @@ import { colors, spacing, radius, font } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import {
   getMyProfile, saveUsername, setShareProgress, sendFriendRequest, respondToRequest,
-  removeFriendship, listFriends, USERNAME_RULE,
+  removeFriendship, listFriends, USERNAME_RULE, pickAvatar, uploadAvatar, removeAvatar,
 } from '../utils/social';
+import Avatar from '../components/Avatar';
+import { getBodyWeights } from '../utils/database';
+import { useUnit } from '../context/UnitContext';
 
 export default function FriendsScreen() {
   const { user } = useAuth();
@@ -21,8 +24,12 @@ export default function FriendsScreen() {
   const [addInput, setAddInput] = useState('');
   const [addMsg, setAddMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [weights, setWeights] = useState([]);
+  const { fmtW } = useUnit();
 
   const load = useCallback(async () => {
+    getBodyWeights(2).then(setWeights).catch(() => {});
     if (!user) { setLoading(false); return; }
     try {
       const p = await getMyProfile();
@@ -46,6 +53,35 @@ export default function FriendsScreen() {
     setEditingName(false);
     setNameInput('');
     await load();
+  }
+
+  async function changeAvatar(source) {
+    try {
+      const picked = await pickAvatar(source);
+      if (!picked) return;
+      setAvatarBusy(true);
+      const url = await uploadAvatar(picked.base64);
+      setProfile(p => ({ ...p, avatar_url: url }));
+    } catch (e) {
+      Alert.alert('Could not update picture', e.message || 'Check your connection and try again.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  function avatarMenu() {
+    const buttons = [
+      { text: 'Choose photo', onPress: () => changeAvatar('library') },
+      { text: 'Take photo', onPress: () => changeAvatar('camera') },
+    ];
+    if (profile && profile.avatar_url) {
+      buttons.push({ text: 'Remove', style: 'destructive', onPress: async () => {
+        try { setAvatarBusy(true); await removeAvatar(); setProfile(p => ({ ...p, avatar_url: null })); }
+        catch (e) { Alert.alert('Failed', e.message); } finally { setAvatarBusy(false); }
+      } });
+    }
+    buttons.push({ text: 'Cancel', style: 'cancel' });
+    Alert.alert('Profile picture', 'You can drag and zoom to choose the part of the photo that shows in the circle.', buttons, { cancelable: true });
   }
 
   async function handleAdd() {
@@ -103,11 +139,25 @@ export default function FriendsScreen() {
             <Text style={s.label}>MY PROFILE</Text>
             {profile && !editingName ? (
               <>
-                <View style={s.row}>
-                  <Text style={s.username}>@{profile.username}</Text>
-                  <TouchableOpacity onPress={() => { setEditingName(true); setNameInput(profile.username); setNameMsg(''); }}>
-                    <Text style={s.link}>Change</Text>
+                <View style={s.profileRow}>
+                  <TouchableOpacity onPress={avatarMenu} disabled={avatarBusy} activeOpacity={0.8}>
+                    <Avatar url={profile.avatar_url} name={profile.username} size={76} />
+                    <View style={s.camBadge}>
+                      {avatarBusy ? <ActivityIndicator size="small" color={colors.white} /> : <Ionicons name="camera" size={14} color={colors.white} />}
+                    </View>
                   </TouchableOpacity>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.username} numberOfLines={1}>@{profile.username}</Text>
+                    <TouchableOpacity onPress={() => { setEditingName(true); setNameInput(profile.username); setNameMsg(''); }}>
+                      <Text style={s.link}>Change username</Text>
+                    </TouchableOpacity>
+                    {weights.length ? (
+                      <Text style={[s.dim, { marginTop: 4 }]}>
+                        Body weight {fmtW(weights[0].weight)}
+                        {weights[1] ? `  (${weights[0].weight >= weights[1].weight ? '+' : '-'}${fmtW(Math.abs(weights[0].weight - weights[1].weight))})` : ''}
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
                 <View style={[s.row, { marginTop: spacing.md }]}>
                   <View style={{ flex: 1, paddingRight: spacing.md }}>
@@ -159,7 +209,7 @@ export default function FriendsScreen() {
                   <Text style={s.label}>FRIEND REQUESTS</Text>
                   {incoming.map(f => (
                     <View key={f.friendship_id} style={s.listRow}>
-                      <Text style={s.rowTitle}>@{f.username}</Text>
+                      <View style={s.who}><Avatar url={f.avatar_url} name={f.username} size={34} /><Text style={s.rowTitle}>@{f.username}</Text></View>
                       <View style={s.row}>
                         <TouchableOpacity style={s.accept} onPress={() => handleRespond(f, true)}><Text style={s.acceptText}>Accept</Text></TouchableOpacity>
                         <TouchableOpacity style={s.decline} onPress={() => handleRespond(f, false)}><Text style={s.declineText}>Decline</Text></TouchableOpacity>
@@ -173,8 +223,8 @@ export default function FriendsScreen() {
                 <Text style={s.label}>MY FRIENDS ({accepted.length})</Text>
                 {accepted.length === 0 ? <Text style={s.dim}>No friends yet. Add someone by their username above.</Text> : null}
                 {accepted.map(f => (
-                  <TouchableOpacity key={f.friendship_id} style={s.listRow} onPress={() => router.push({ pathname: '/friend', params: { id: f.friend_id, username: f.username } })}>
-                    <Text style={s.rowTitle}>@{f.username}</Text>
+                  <TouchableOpacity key={f.friendship_id} style={s.listRow} onPress={() => router.push({ pathname: '/friend', params: { id: f.friend_id, username: f.username, avatar: f.avatar_url || '' } })}>
+                    <View style={s.who}><Avatar url={f.avatar_url} name={f.username} size={34} /><Text style={s.rowTitle}>@{f.username}</Text></View>
                     <View style={s.row}>
                       <Text style={s.link}>View progress</Text>
                       <TouchableOpacity onPress={() => handleRemove(f)} hitSlop={8} style={{ marginLeft: spacing.md }}>
@@ -185,7 +235,7 @@ export default function FriendsScreen() {
                 ))}
                 {outgoing.map(f => (
                   <View key={f.friendship_id} style={s.listRow}>
-                    <Text style={[s.rowTitle, { color: colors.textDim }]}>@{f.username}</Text>
+                    <View style={s.who}><Avatar url={f.avatar_url} name={f.username} size={34} /><Text style={[s.rowTitle, { color: colors.textDim }]}>@{f.username}</Text></View>
                     <View style={s.row}>
                       <Text style={s.dim}>Request sent</Text>
                       <TouchableOpacity onPress={() => handleRemove(f)} hitSlop={8} style={{ marginLeft: spacing.md }}>
@@ -214,6 +264,9 @@ const s = StyleSheet.create({
   card: { backgroundColor: colors.bgCard, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: spacing.sm },
   label: { fontSize: font.xs, fontWeight: '700', color: colors.textDim, letterSpacing: 0.8, marginBottom: 2 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  camBadge: { position: 'absolute', right: -2, bottom: -2, width: 26, height: 26, borderRadius: 13, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.bgCard },
+  who: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
   username: { fontSize: font.xl, fontWeight: '800', color: colors.text },
   rowTitle: { fontSize: font.base, fontWeight: '600', color: colors.text },
   dim: { fontSize: font.sm, color: colors.textMuted, lineHeight: 18 },

@@ -11,13 +11,14 @@ import { colors, spacing, radius, font, muscleColor } from '../constants/theme';
 import { BUILTIN_EXERCISES } from '../constants/exercises';
 import {
   getTemplate, getAllExercises, getExercise, getSession, createSession, seedExercises,
-  logSet, deleteSet, finishSession, markScheduledComplete, uid, getSetting,
+  logSet, deleteSet, finishSession, markScheduledComplete, uid, getSetting, setSetting,
 } from '../utils/database';
 import {
   saveActiveWorkout, clearActiveWorkout, loadActiveWorkout, discardActiveWorkout,
 } from '../utils/activeWorkout';
 import {
   configureNotifications, ensureNotificationPermission, scheduleRestEnd, cancelRestNotification,
+  batteryOptimisationStatus, requestBatteryExemption,
 } from '../utils/notifications';
 import * as T from '../utils/timers';
 import ExerciseBlock, { isSetComplete, completedSetCount } from '../components/workout/ExerciseBlock';
@@ -158,7 +159,23 @@ export default function ActiveWorkout() {
     lastRestExercise.current = exerciseName || '';
     const next = T.startRest(restDuration);
     setRest(next);
-    if (await ensureNotificationPermission()) scheduleRestEnd(next.endAt, exerciseName);
+    if (await ensureNotificationPermission()) {
+      scheduleRestEnd(next.endAt, exerciseName);
+      maybeAskBatteryExemption();
+    }
+  }
+
+  // Once ever: if the phone may put Gym Note to sleep (delaying the rest alert), offer to allow background running.
+  async function maybeAskBatteryExemption() {
+    const st = batteryOptimisationStatus();
+    if (!st.supported || st.exempt) return;
+    if ((await getSetting('battery_prompted', '0')) === '1') return;
+    await setSetting('battery_prompted', '1');
+    Alert.alert(
+      'Get rest alerts on time',
+      'Your phone may put Gym Note to sleep to save battery, which can delay the rest-over alert when you are in another app. Allow it to run in the background? (You can change this later in Settings.)',
+      [{ text: 'Not now', style: 'cancel' }, { text: 'Allow', onPress: requestBatteryExemption }],
+    );
   }
 
   function adjustRest(delta) {

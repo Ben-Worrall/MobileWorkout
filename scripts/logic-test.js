@@ -13,7 +13,7 @@ const compile = rel => {
   const res = babel.transformSync(src, { filename: rel, babelrc: false, configFile: false, plugins: [require.resolve(root + '/node_modules/@babel/plugin-transform-modules-commonjs')] });
   fs.writeFileSync(path.join(out, rel), res.code);
 };
-['utils/database.js', 'utils/sync.js', 'utils/units.js', 'utils/timers.js', 'constants/exercises.js', 'constants/exercises.generated.js'].forEach(compile);
+['utils/database.js', 'utils/sync.js', 'utils/units.js', 'utils/timers.js', 'utils/search.js', 'constants/exercises.js', 'constants/exercises.generated.js'].forEach(compile);
 
 // ── mocks
 fs.writeFileSync(path.join(out, 'node_modules/expo-sqlite/index.js'), `
@@ -219,6 +219,48 @@ const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log((ok 
   check('+15s extends', T.restRemaining(T.adjustRest(r0, 15, 1000), 1000) === 105);
   const w = T.startWorkoutTimer(T.newWorkoutTimer(), 0), wp = T.pauseWorkoutTimer(w, 5000);
   check('workout timer pause keeps elapsed', T.workoutElapsed(wp, 99999) === 5000 && T.workoutElapsed(T.startWorkoutTimer(wp, 10000), 12000) === 7000);
+
+  // ── v1.4.0: search, recent exercises, body weight
+  {
+    const Q = require(path.join(out, 'utils/search.js'));
+    const lib = X.BUILTIN_EXERCISES;
+    const names = q => Q.searchExercises(lib, q).map(e => e.name);
+    check('search ignores case', names('BICEP CURL').join() === names('bicep curl').join() && names('bicep curl').length > 0);
+    check('"bicep" finds bicep curls without typing the full name', names('bicep').includes('Barbell Curl') && names('bicep').includes('Hammer Curl'));
+    check('part of a word matches', names('dumbb').includes('Dumbbell Curl') && names('inc').includes('Incline Bench Press'));
+    check('word order and spaces do not matter', names('press bench')[0] === 'Bench Press' && names('benchpress').includes('Bench Press'));
+    check('exact name ranks first', names('Bench Press')[0] === 'Bench Press' && names('squat')[0] === 'Squat');
+    check('nonsense finds nothing', names('xyzzy').length === 0);
+
+    await D.recordRecentExercise('squat'); await D.recordRecentExercise('bench-press'); await D.recordRecentExercise('squat');
+    const rec = (await D.getRecentExercises(20)).map(e => e.id);
+    check('recent exercises: newest first, no duplicates', rec[0] === 'squat' && rec[1] === 'bench-press' && rec.filter(x => x === 'squat').length === 1, rec.slice(0, 3).join());
+    for (let i = 0; i < 25; i++) await D.recordRecentExercise(lib[i].id);
+    check('recent exercises capped at 20', (await D.getRecentExercises(20)).length === 20 && (await D.getRecentExercises(20))[0].id === lib[24].id);
+
+    const sun = new Date(2026, 11, 13, 10, 0), wed = new Date(2026, 11, 16, 10, 0), sat = new Date(2026, 11, 19, 10, 0);
+    check('weigh-in week starts on Sunday', D.weighInWeekStart(sun) === '2026-12-13' && D.weighInWeekStart(wed) === '2026-12-13' && D.weighInWeekStart(sat) === '2026-12-13');
+    check('weigh-in due when nothing logged', await D.weighInDue(wed));
+    await D.logBodyWeight(80.4, '2026-12-12'); // Saturday of the previous week
+    check('last week\'s weigh-in does not count for this week', await D.weighInDue(wed));
+    await D.logBodyWeight(80, '2026-12-14');
+    check('logging this week clears the prompt', !(await D.weighInDue(wed)));
+    check('next week the prompt comes back', await D.weighInDue(new Date(2026, 11, 20, 8, 0)));
+    await D.logBodyWeight(79.5, '2026-12-14');
+    const bw = await D.getBodyWeights(10);
+    check('one entry per day (same day replaces)', bw.length === 2 && bw[0].weight === 79.5, JSON.stringify(bw.map(r => r.weight)));
+    await new Promise(r => setTimeout(r, 50));
+    check('body weight syncs to the cloud', (SB.__cloud.body_weights || new Map()).get('bw-2026-12-14').weight === 79.5);
+    const rem = new Date(D.nextWeighInReminder(true, wed));
+    check('reminder goes to next Sunday 9:00 once done', rem.getDay() === 0 && rem.getDate() === 20 && rem.getHours() === 9);
+    const remSunEarly = new Date(D.nextWeighInReminder(false, new Date(2026, 11, 13, 7, 0)));
+    check('reminder today 9:00 on an early Sunday', remSunEarly.getDate() === 13 && remSunEarly.getHours() === 9);
+    await D.deleteBodyWeight('bw-2026-12-14');
+    await new Promise(r => setTimeout(r, 50));
+    check('deleting a weigh-in removes it locally and in the cloud', (await D.getBodyWeights(10)).length === 1 && !SB.__cloud.body_weights.has('bw-2026-12-14'));
+    await D.clearLocalUserData();
+    check('account switch clears body weights and recents', (await D.getBodyWeights(10)).length === 0 && (await D.getRecentExercises(20)).length === 0);
+  }
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

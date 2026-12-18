@@ -3,6 +3,32 @@
 READ THIS FIRST when resuming. Update the checkboxes and "RESUME HERE" as you go. Never put secrets in this file
 (tokens/keys are in the Claude memory file `project_supabase.md`; GitHub PAT: use `git credential fill` or ask the user).
 
+## v1.4.0 (2026-12-18) - search, recents, on-time rest alerts, profile pictures, Sunday weigh-in
+User request: (1) exercise search must ignore case and match part of a name ("bicep" -> bicep curls); (2) tapping search
+shows the 20 most recently picked exercises, newest first; (3) rest-over notification arrives late -> fix; (4) profile
+pictures, cropped to a square/circle (never squashed); (5) weekly body weight: every Sunday, prompt on every app open
+until logged. Then build + publish.
+Done:
+- utils/search.js: normalise (case/punctuation), word-prefix + substring, stemming (curls~curl), gym shorthand (db, bb,
+  ohp, rdl, bicep->Biceps muscle, quad->Legs...), multi-word shorthand needs all words, "benchpress" w/o spaces, ranking.
+  Used by components/workout/ExercisePicker.jsx (workout + routine editor) and app/(tabs)/library.jsx.
+- Recents: database.js recordRecentExercise/getRecentExercises (setting `recent_exercises`, topped up from logged_sets).
+  Shown as "RECENTLY USED" when the search box is focused and empty.
+- Rest alert: cause = expo-notifications' generic scheduled path can be deferred by Doze/OEM battery savers. New local
+  native module modules/rest-alarm (Kotlin, autolinked from ./modules) uses AlarmManager.setAlarmClock (clock-app
+  timer API, not deferred) + its own receiver posting on channel `rest-timer`; in foreground it only plays the sound.
+  utils/notifications.js uses it (falls back to expo-notifications). No more cancelAll (weigh-in reminder exists now).
+  Settings row "On-time rest alerts" + one-time prompt on first rest -> battery-optimisation exemption dialog.
+- Profile pictures: expo-image-picker (allowsEditing, aspect 1:1 cropper) + expo-image-manipulator (centre-crop safety
+  net, 400x400 JPEG). Supabase Storage bucket `avatars` (public read, write only own folder), profiles.avatar_url,
+  my_friends/friend_overview return avatar_url. components/Avatar.jsx (round, cover, initial fallback). Shown on
+  Friends/profile screen (tap to change), friend rows, friend page, Home card. supabase/v140.sql (APPLIED live).
+- Weigh-in: SQLite body_weights (id 'bw-YYYY-MM-DD', kg), Supabase body_weights PK (user_id,id) + RLS, synced (onConflict
+  user_id,id). components/WeighIn.jsx: WeighInWatcher (root; cold start or back after 5+ min, not over workout/auth),
+  WeighInModal, BodyWeightCard (Progress tab: latest, change, trend, long-press delete). Sunday 9:00 reminder notification.
+- Tests: logic-test 67/67, rls-test 26/26, friends-test 40/40, new scripts/v140-test.js 13/13 (body weight RLS, avatar
+  storage rules).
+
 ## v1.3.1 POLISH REVIEW (2026-11-23, code read-through, no emulator)
 Status: PUBLISHED as v1.3.1 on 2026-11-24. Code fixed + verified by PASS fresh schema has rir + side
 PASS user_version is 1

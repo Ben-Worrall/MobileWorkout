@@ -7,6 +7,8 @@ import { BUILTIN_EXERCISES } from '../constants/exercises';
 // All cloud writes go through one queue so they reach the server in the order they were made
 // (a routine must exist in the cloud before its exercises, a set after its workout, a delete after its last edit).
 let queue = Promise.resolve();
+// Conflict key per table (body_weights ids are per date, so they are only unique per user).
+const conflictKey = table => (table === 'body_weights' ? 'user_id,id' : 'id');
 function enqueue(task) {
   queue = queue.then(task).catch(err => { console.warn('[sync]', err && err.message ? err.message : err); markDirty(); });
   return queue;
@@ -31,7 +33,7 @@ export function syncRecord(table, record) {
   enqueue(async () => {
     const uid = await currentUserId();
     if (!uid) return;
-    const { error } = await supabase.from(table).upsert({ ...record, user_id: uid }, { onConflict: 'id' });
+    const { error } = await supabase.from(table).upsert({ ...record, user_id: uid }, { onConflict: conflictKey(table) });
     if (error) { console.warn(`[sync] ${table}:`, error.message); markDirty(); }
   });
 }
@@ -74,7 +76,7 @@ export async function syncIfDirty() {
 
 async function upsertChunked(table, rows) {
   for (let i = 0; i < rows.length; i += 500) {
-    const { error } = await supabase.from(table).upsert(rows.slice(i, i + 500), { onConflict: 'id' });
+    const { error } = await supabase.from(table).upsert(rows.slice(i, i + 500), { onConflict: conflictKey(table) });
     if (error) throw new Error(`${table}: ${error.message}`);
   }
 }
@@ -98,6 +100,7 @@ export async function uploadLocalData() {
     'SELECT ls.* FROM logged_sets ls JOIN workout_sessions ws ON ws.id = ls.session_id WHERE ws.finished_at IS NOT NULL'
   )));
   await upsertChunked('scheduled_workouts', mine(await db.getAllAsync('SELECT * FROM scheduled_workouts')));
+  await upsertChunked('body_weights', mine(await db.getAllAsync('SELECT * FROM body_weights')));
 }
 
 async function fetchAll(table) {
@@ -126,6 +129,7 @@ export async function downloadCloudData() {
     ['workout_sessions', ['id', 'template_id', 'name', 'started_at', 'finished_at', 'notes']],
     ['logged_sets', ['id', 'session_id', 'exercise_id', 'exercise_name', 'set_number', 'weight', 'reps', 'completed', 'rir', 'side', 'created_at']],
     ['scheduled_workouts', ['id', 'template_id', 'date', 'completed', 'session_id', 'notes']],
+    ['body_weights', ['id', 'date', 'weight', 'created_at']],
   ];
 
   const dead = new Set((await getTombstones()).map(t => t.tbl + ':' + t.id)); // deleted here, not yet deleted in the cloud
