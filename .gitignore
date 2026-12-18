@@ -11,4 +11,4 @@ dist/
 web-build/
 .env
 *.apk
-android/
+/android/
